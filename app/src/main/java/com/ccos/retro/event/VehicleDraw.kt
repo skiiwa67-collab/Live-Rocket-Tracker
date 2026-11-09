@@ -38,6 +38,8 @@ object VehicleDraw {
     }
     private val path = Path()
 
+
+
     // Stamp 73/74: host Resources for Darren vehicle_* art (all families).
     @Volatile private var hostResources: Resources? = null
     @Volatile private var hostPackage: String? = null
@@ -631,6 +633,16 @@ object VehicleDraw {
             } catch (_: Throwable) { }
             // Hull ON TOP — transparent cutouts reveal fills. tip151: content-bbox src.
             drawBitmapSrcInRect(canvas, booster, srcB, destB, alpha)
+            // vc161: kill baked LOX/RP-1 wash after assembled hull (same as continuous stamp 99).
+            // separated=true → own tanks only (S1 masks on booster dest).
+            try {
+                paintEmptyCharcoalOverHull(
+                    artId, canvas, srcB, destB, 1, true,
+                    fuelOf(tSec, launch, 1), fuelOf(tSec, launch, 2)
+                )
+            } catch (t: Throwable) {
+                Log.e("LRT99", "assembled empty-over S1", t)
+            }
             val finsBmp = firstBitmap(
                 "vehicle_${artId}_grid_fins", "vehicle_${artId}_fins", "vehicle_${artId}_booster_fins"
             )
@@ -744,6 +756,16 @@ object VehicleDraw {
             } catch (_: Throwable) { }
             // Ship hull ON TOP. tip151: content-bbox src.
             drawBitmapSrcInRect(canvas, upperBmp, srcU, destU, alpha)
+            // vc161: kill baked tank colour on upper after sep (Ada stage-fuel DIAGNOSIS).
+            // separated=true → own tanks only (S2 masks on upper dest).
+            try {
+                paintEmptyCharcoalOverHull(
+                    artId, canvas, srcU, destU, 2, true,
+                    fuelOf(tSec, launch, 1), fuelOf(tSec, launch, 2)
+                )
+            } catch (t: Throwable) {
+                Log.e("LRT99", "assembled empty-over S2", t)
+            }
         }
         // Fallback masks only when assembly drew no stage fills — still behind nothing here,
         // so skip if we already composited fills under hull (avoids on-top bleed).
@@ -1138,8 +1160,7 @@ object VehicleDraw {
         val black = Color.argb(255, 0, 0, 0)
         val lox = Color.argb(255, 60, 190, 255)
         val rp1 = Color.argb(255, 255, 130, 40)
-        val drawS1 = stage == 1
-        val drawS2 = stage == 2 || (stage == 1 && !separated)
+        val (drawS1, drawS2) = AssembledEmptyOver.emptyOverMaskStages(stage, separated)
         data class Layer(val suffix: String, val level: Float, val prop: Int)
         val layers = mutableListOf<Layer>()
         if (drawS1) {
