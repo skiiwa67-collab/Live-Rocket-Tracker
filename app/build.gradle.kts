@@ -11,8 +11,8 @@ android {
         applicationId = "com.liverockettracker"
         minSdk = 24
         targetSdk = 36
-        versionCode = 161
-        versionName = "1.0.151"
+        versionCode = 162
+        versionName = "1.0.152"
         buildConfigField(
             "String",
             "MISSION_TAPE_BASE_URL",
