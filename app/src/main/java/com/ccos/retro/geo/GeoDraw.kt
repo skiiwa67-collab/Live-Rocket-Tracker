@@ -124,21 +124,47 @@ object GeoDraw {
         }
         val n0 = sample(pts, cLon, west, east, south, north, halfLon, buf.a)
         if (n0 < 3) return
-        var n = clipRect(buf.a, n0, west, east, south, north, buf.b)
-        if (n < 3) return
-        buf.path.reset()
-        var i = 0
-        while (i < n) {
-            val (x, y) = mapXY(buf.b[i * 2], buf.b[i * 2 + 1], dest, cLon, cLat, halfLon, halfLat)
-            if (i == 0) buf.path.moveTo(x, y) else buf.path.lineTo(x, y)
-            i++
+        // vc162: ring is unwrapped point-to-previous; draw the copies shifted -360/0/+360
+        // that overlap the clip box, so a ring crossing the seam is not torn across the map.
+        var mn = Float.POSITIVE_INFINITY
+        var mx = Float.NEGATIVE_INFINITY
+        var k = 0
+        while (k < n0) {
+            val lo = buf.a[k * 2]
+            if (lo < mn) mn = lo
+            if (lo > mx) mx = lo
+            k++
         }
-        buf.path.close()
-        buf.fill.color = fill
-        canvas.drawPath(buf.path, buf.fill)
-        buf.stroke.color = rim
-        buf.stroke.strokeWidth = 1.4f
-        canvas.drawPath(buf.path, buf.stroke)
+        for (shift in SHIFTS) {
+            if (mx + shift < west || mn + shift > east) continue
+            if (shift != 0f) shiftLon(buf.a, n0, shift)
+            val n = clipRect(buf.a, n0, west, east, south, north, buf.b)
+            if (shift != 0f) shiftLon(buf.a, n0, -shift)
+            if (n < 3) continue
+            buf.path.reset()
+            var i = 0
+            while (i < n) {
+                val (x, y) = mapXY(buf.b[i * 2], buf.b[i * 2 + 1], dest, cLon, cLat, halfLon, halfLat)
+                if (i == 0) buf.path.moveTo(x, y) else buf.path.lineTo(x, y)
+                i++
+            }
+            buf.path.close()
+            buf.fill.color = fill
+            canvas.drawPath(buf.path, buf.fill)
+            buf.stroke.color = rim
+            buf.stroke.strokeWidth = 1.4f
+            canvas.drawPath(buf.path, buf.stroke)
+        }
+    }
+
+    private val SHIFTS = floatArrayOf(0f, -360f, 360f)
+
+    private fun shiftLon(a: FloatArray, n: Int, d: Float) {
+        var k = 0
+        while (k < n) {
+            a[k * 2] += d
+            k++
+        }
     }
 
     private fun sample(
@@ -160,10 +186,19 @@ object GeoDraw {
         var lastLat = 1e9f
         var i = 0
         val cap = dest.size / 2 - 2
+        // vc162: unwrap each point relative to the PREVIOUS point (not the camera centre),
+        // so neighbouring points never jump 360 and the seam does not follow the camera.
+        var prevLon = 0f
         while (i < n && w < cap) {
-            val lon = unwrapLon(pts[i * 2], cLon)
+            val lon = if (i == 0) unwrapLon(pts[0], cLon) else unwrapLon(pts[i * 2], prevLon)
+            prevLon = lon
             val lat = pts[i * 2 + 1]
-            val inside = lon >= west && lon <= east && lat >= south && lat <= north
+            val latIn = lat >= south && lat <= north
+            val inside = latIn && (
+                (lon >= west && lon <= east) ||
+                    (lon - 360f >= west && lon - 360f <= east) ||
+                    (lon + 360f >= west && lon + 360f <= east)
+                )
             val keep = inside || i % stride == 0 || i == 0 || i == n - 1
             if (keep) {
                 if (w == 0 || inside || abs(lon - lastLon) >= eps || abs(lat - lastLat) >= eps) {
